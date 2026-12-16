@@ -2,13 +2,6 @@ package model;
 
 import java.time.LocalDate;
 
-/**
- * Pièce justificative d'une demande d'absence
- * (certificat médical, acte de naissance, acte de décès...).
- *
- * Composition avec DemandeAbsence : le justificatif est créé par la demande
- * (DemandeAbsence.ajouterJustificatif) et n'existe pas en dehors d'elle.
- */
 public class Justificatif {
 
     private int id;
@@ -27,7 +20,6 @@ public class Justificatif {
         this.dateFourniture = dateFourniture;
     }
 
-    /** Justificatif fourni aujourd'hui. */
     public Justificatif(int id, String reference) {
         this(id, reference, LocalDate.now());
     }
@@ -48,12 +40,10 @@ public class Justificatif {
         return dateFourniture;
     }
 
-    /** Retourne les informations du justificatif sous forme lisible. */
     public String consulter() {
         return "Justificatif n°" + id + " - référence : " + reference + " - fourni le " + dateFourniture;
     }
 
-    /** Remplace la référence du justificatif (par exemple après l'envoi d'un document corrigé). */
     public void modifierReference(String nouvelleReference) {
         this.reference = validerReference(nouvelleReference);
     }
