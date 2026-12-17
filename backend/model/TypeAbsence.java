@@ -8,14 +8,14 @@ public enum TypeAbsence {
     DECES("Décès", true, false, 0);
 
     private final String libelle;
-    private final boolean justificatifObligatoire;
+    private final boolean declaration;
     private final boolean decompteDuSolde;
     private final int delaiPrevenanceJours;
 
-    TypeAbsence(String libelle, boolean justificatifObligatoire,
+    TypeAbsence(String libelle, boolean declaration,
                 boolean decompteDuSolde, int delaiPrevenanceJours) {
         this.libelle = libelle;
-        this.justificatifObligatoire = justificatifObligatoire;
+        this.declaration = declaration;
         this.decompteDuSolde = decompteDuSolde;
         this.delaiPrevenanceJours = delaiPrevenanceJours;
     }
@@ -24,8 +24,20 @@ public enum TypeAbsence {
         return libelle;
     }
 
+    public boolean estDeclaration() {
+        return declaration;
+    }
+
     public boolean isJustificatifObligatoire() {
-        return justificatifObligatoire;
+        return declaration;
+    }
+
+    public boolean isDeclarableApresCoup() {
+        return declaration;
+    }
+
+    public boolean isMotifConfidentiel() {
+        return declaration;
     }
 
     public boolean isDecompteDuSolde() {
