@@ -1,3 +1,5 @@
+package model;
+
 public enum TypeAction {
     CONNEXION,
     DECONNEXION,

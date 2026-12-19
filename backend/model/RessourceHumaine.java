@@ -1,8 +1,9 @@
 package model;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -37,6 +38,15 @@ public class RessourceHumaine extends Utilisateur {
 
     public ArrayList<JourFerie> getJoursFeries() {
         return new ArrayList<>(joursFeries);
+    }
+
+    /** Dates à passer au constructeur de DemandeAbsence pour compter les jours ouvrés. */
+    public List<LocalDate> getDatesFeriees() {
+        List<LocalDate> dates = new ArrayList<>();
+        for (JourFerie jour : joursFeries) {
+            dates.add(jour.getDate());
+        }
+        return dates;
     }
 
     public void ajouterEmploye(Employe employe) {
@@ -110,7 +120,7 @@ public class RessourceHumaine extends Utilisateur {
         joursFeries.add(jour);
     }
 
-    public void modifierJourFerie(JourFerie jour, Date date, String libelle) {
+    public void modifierJourFerie(JourFerie jour, LocalDate date, String libelle) {
         if (jour == null || !joursFeries.contains(jour)) {
             throw new IllegalArgumentException("Jour férié introuvable");
         }
@@ -131,14 +141,14 @@ public class RessourceHumaine extends Utilisateur {
         if (demande == null || demande.getStatut() != StatutDemande.EN_ATTENTE) {
             throw new IllegalArgumentException("Seule une demande en attente peut être approuvée");
         }
-        demande.setStatut(StatutDemande.APPROUVEE);
+        demande.approuver(this);
     }
 
     public void refuserDemandeManager(DemandeAbsence demande) {
         if (demande == null || demande.getStatut() != StatutDemande.EN_ATTENTE) {
             throw new IllegalArgumentException("Seule une demande en attente peut être refusée");
         }
-        demande.setStatut(StatutDemande.REFUSEE);
+        demande.refuser(this);
     }
 
     /** Compteurs RH calculés depuis les demandes actuellement chargées en mémoire. */

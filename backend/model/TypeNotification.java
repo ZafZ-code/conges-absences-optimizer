@@ -1,3 +1,5 @@
+package model;
+
 public enum TypeNotification {
     NOUVELLE_DEMANDE,
     DEMANDE_ACCEPTEE,
