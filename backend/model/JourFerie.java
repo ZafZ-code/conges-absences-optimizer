@@ -1,19 +1,20 @@
+package model;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.util.Date;
+import java.time.LocalDate;
 
 public class JourFerie {
 
     private int id;
-    private Date date;
+    private LocalDate date;
     private String libelle;
 
     public JourFerie() {
     }
 
-    public JourFerie(int id, Date date, String libelle) {
+    public JourFerie(int id, LocalDate date, String libelle) {
         this.id = id;
         this.date = date;
         this.libelle = libelle;
@@ -27,11 +28,11 @@ public class JourFerie {
         this.id = id;
     }
 
-    public Date getDate() {
+    public LocalDate getDate() {
         return date;
     }
 
-    public void setDate(Date date) {
+    public void setDate(LocalDate date) {
         this.date = date;
     }
 
@@ -53,7 +54,7 @@ public class JourFerie {
 
         String sql = "INSERT INTO jour_ferie (date, libelle) VALUES (?, ?)";
         PreparedStatement stmt = connection.prepareStatement(sql);
-        stmt.setDate(1, new java.sql.Date(date.getTime()));
+        stmt.setDate(1, java.sql.Date.valueOf(date));
         stmt.setString(2, libelle);
         stmt.executeUpdate();
         stmt.close();
@@ -72,7 +73,7 @@ public class JourFerie {
 
         String sql = "UPDATE jour_ferie SET date = ?, libelle = ? WHERE id = ?";
         PreparedStatement stmt = connection.prepareStatement(sql);
-        stmt.setDate(1, new java.sql.Date(date.getTime()));
+        stmt.setDate(1, java.sql.Date.valueOf(date));
         stmt.setString(2, libelle);
         stmt.setInt(3, id);
         stmt.executeUpdate();

@@ -1,140 +1,152 @@
 package model;
 
-import java.util.Map;
-import java.util.TreeMap;
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 public class optimisateurDemandes {
-    public Map<DemandeAbscence, Equipe> trierDemandes(Map<DemandeAbscence, Equipe> ld) {
+
+    public void calculerPriorites(Collection<DemandeAbsence> demandes) {
+        for (DemandeAbsence demande : demandes) {
+            demande.calculerScore();
+        }
+    }
+
+    public Map<DemandeAbsence, Equipe> trierDemandes(Map<DemandeAbsence, Equipe> ld) {
+        // Les scores doivent être à jour avant le tri
+        calculerPriorites(ld.keySet());
         // Trier les demandes concurrentes par priorité décroissante
-        TreeMap<DemandeAbscence, Equipe> sortedMap = new TreeMap<>(new ComparerPriorite());
+        TreeMap<DemandeAbsence, Equipe> sortedMap = new TreeMap<>(new ComparerPriorite());
         sortedMap.putAll(ld);
         return sortedMap;
     }
 
-    public Planification genererPlanification(List<DemandeAbscence> demandesEquipe) {
-        // Ici comment faire pour les attributs d'une planification
-        Planification planning = new Planification();
-
-        // trierDemandes(demandes);
-
-        // for (Demande d : demandes) {
-
-        // if (verifierContraintes(d)) {
-        // planning.ajouterDemandeAcceptee(d);
-        // mettreAJourEffectif(d);
-        // } else {
-        // planning.ajouterDemandeRefusee(d);
-        // }
-        // }
-
-        // return planning;
-        // }
-        // Effectif disponible temporaire pour chaque équipe
-        Map<Equipe, Integer> effectifsDisponibles = new HashMap<>();
-
-        // Initialiser les effectifs
-        for (Equipe equipe : demandesEquipe.values()) {
-            effectifsDisponibles.putIfAbsent(
-                    equipe,
-                    equipe.getEffectifPresent()); // à discuter si calculerEffectifPresent(ama date hna)
-        }
-
-        // Trier les demandes par priorité
-        List<Map.Entry<DemandeAbsence, Equipe>> demandesTriees = trierDemandes(demandesEquipe);
-
-        // Traiter les demandes dans l'ordre de priorité
-        for (Map.Entry<DemandeAbsence, Equipe> entry : demandesTriees) {
-
-            DemandeAbsence demande = entry.getKey();
-            Equipe equipe = entry.getValue();
-
-            int effectifDisponible = effectifsDisponibles.get(equipe);
-
-            if (effectifDisponible - 1 >= equipe.getEffectifMinimal()) {
-
-                // Accepter la demande
-                effectifsDisponibles.put(equipe, effectifDisponible - 1);
-
-                demande.setStatusDemande("Accepté");
-                planning.ajouterDemande(demande);
-
-            } else {
-
-                // Refuser la demande
-                demande.setStatusDemande("Refusé");
-                planning.ajouterDemande(demande);
+    // Vrai si toutes ces demandes peuvent être accordées ensemble :
+    // solde suffisant et effectif minimal respecté chaque jour ouvré
+    public boolean verifierContraintes(Collection<DemandeAbsence> accordees,
+                                       Map<DemandeAbsence, Equipe> demandesEquipe) {
+        Map<Equipe, Map<LocalDate, Integer>> absents = new HashMap<>();
+        Map<Employe, Integer> joursDemandes = new HashMap<>();
+        for (DemandeAbsence demande : accordees) {
+            Employe employe = demande.getEmploye();
+            if (demande.getType().isDecompteDuSolde()
+                    && joursDemandes.merge(employe, demande.getNombreJours(), Integer::sum) > employe.getSoldeConge()) {
+                return false;
+            }
+            Equipe equipe = demandesEquipe.get(demande);
+            Map<LocalDate, Integer> absentsParJour = absents.computeIfAbsent(equipe, e -> new HashMap<>());
+            for (LocalDate jour : demande.getJoursOuvres()) {
+                int nouveauxAbsents = absentsParJour.merge(jour, 1, Integer::sum);
+                if (equipe.calculerEffectifPresent(jour) - nouveauxAbsents < equipe.getEffectifMinimal()) {
+                    return false;
+                }
             }
         }
+        return true;
+    }
+
+    // Propose une planification : le statut des demandes ne change pas,
+    // c'est le manager qui valide ensuite la proposition
+    public Planification genererPlanification(Map<DemandeAbsence, Equipe> demandesEquipe) {
+        // 1. Algorithme glouton : traiter les demandes dans l'ordre de priorité
+        Planification planning = accorderDansLOrdre(trierDemandes(demandesEquipe).keySet(), demandesEquipe);
 
         // 2. Recherche locale
-        ameliorerParRechercheLocale(planning);
+        ameliorerParRechercheLocale(planning, demandesEquipe);
 
-        // 3. Retourner la planification améliorée
+        // 3. Recherche tabou, qui renvoie la meilleure planification trouvée
+        return rechercheTabou(planning, demandesEquipe);
+    }
+
+    // Traitement des mêmes demandes par ordre d'arrivée, pour comparer les valeurs totales
+    public Planification comparerAvecOrdreArrivee(Map<DemandeAbsence, Equipe> demandesEquipe) {
+        calculerPriorites(demandesEquipe.keySet());
+        List<DemandeAbsence> ordreArrivee = new ArrayList<>(demandesEquipe.keySet());
+        ordreArrivee.sort(Comparator.comparing(DemandeAbsence::getDateCreation)
+                .thenComparingInt(DemandeAbsence::getId));
+        return accorderDansLOrdre(ordreArrivee, demandesEquipe);
+    }
+
+    // Accorder chaque demande tant que les contraintes restent respectées
+    private Planification accorderDansLOrdre(Collection<DemandeAbsence> ordre,
+                                             Map<DemandeAbsence, Equipe> demandesEquipe) {
+        Planification planning = new Planification();
+        planning.setDateGeneration(new Date());
+        List<DemandeAbsence> acceptees = new ArrayList<>();
+        for (DemandeAbsence demande : ordre) {
+            if (demande.getStatut() != StatutDemande.EN_ATTENTE) {
+                continue;
+            }
+            acceptees.add(demande);
+            if (verifierContraintes(acceptees, demandesEquipe)) {
+                planning.retenirDemande(demande);
+            } else {
+                acceptees.removeLast();
+                planning.ecarterDemande(demande);
+            }
+        }
+        planning.calculerValeurTotale();
         return planning;
     }
 
-    // public void ameliorerParRechercheLocale(Planification planning) {
-    // /*
-    // * Amélioration par recherche locale: échanger une demande accordée contre
-    // * une ou plusieurs demandes refusées si la valeur totale augmente.
-    // */
-    // List<DemandeAbscence> d = planning.getDemandes();
-    // }
+    /*
+     * Amélioration par recherche locale: échanger une demande accordée contre
+     * une ou plusieurs demandes refusées si la valeur totale augmente.
+     */
     public void ameliorerParRechercheLocale(Planification planning, Map<DemandeAbsence, Equipe> demandesEquipe) {
-        List<DemandeAbsence> acceptees = planning.obtenirDemandesAcceptees();
-        List<DemandeAbsence> refusees = planning.obtenirDemandesRefusees();
         boolean amelioration;
         do {
             amelioration = false;
+            double valeurActuelle = planning.calculerValeurTotale();
+            List<DemandeAbsence> refusees = planning.obtenirDemandesRefusees();
+            refusees.sort(Comparator.comparingDouble(this::valeur).reversed());
             // Examiner chaque demande acceptée
-            for (DemandeAbsence acceptee : new ArrayList<>(acceptees)) {
-                Equipe equipeAcceptee = demandesEquipe.get(acceptee);
-                double scoreActuel = acceptee.getScorePriorite();
-                // Examiner les demandes refusées
-                for (DemandeAbsence refusee : new ArrayList<>(refusees)) {
-                    Equipe equipeRefusee = demandesEquipe.get(refusee);
-                    // Pour commencer, on échange seulement dans la même équipe
-                    if (!equipeAcceptee.equals(equipeRefusee)) {
-                        continue;
-                    }
-                    double nouveauScore = refusee.getScorePriorite();
-                    // Si le score augmente
-                    if (nouveauScore > scoreActuel) {
-                        // Remplacer la demande acceptée
-                        acceptees.remove(acceptee);
-                        refusees.remove(refusee);
-                        acceptees.add(refusee);
-                        refusees.add(acceptee);
-                        refusee.setStatusDemande("Accepté");
-                        acceptee.setStatusDemande("Refusé");
-                        amelioration = true;
-                        break;
+            for (DemandeAbsence acceptee : planning.obtenirDemandesAcceptees()) {
+                List<DemandeAbsence> essai = planning.obtenirDemandesAcceptees();
+                essai.remove(acceptee);
+                List<DemandeAbsence> entrantes = new ArrayList<>();
+                // Mettre à sa place toutes les demandes refusées qui peuvent entrer
+                for (DemandeAbsence refusee : refusees) {
+                    essai.add(refusee);
+                    if (verifierContraintes(essai, demandesEquipe)) {
+                        entrantes.add(refusee);
+                    } else {
+                        essai.removeLast();
                     }
                 }
-                if (amelioration) {
+                double nouvelleValeur = valeurActuelle - valeur(acceptee);
+                for (DemandeAbsence entrante : entrantes) {
+                    nouvelleValeur += valeur(entrante);
+                }
+                // Si la valeur totale augmente, garder l'échange
+                if (nouvelleValeur > valeurActuelle) {
+                    planning.ecarterDemande(acceptee);
+                    for (DemandeAbsence entrante : entrantes) {
+                        planning.retenirDemande(entrante);
+                    }
+                    amelioration = true;
                     break;
                 }
             }
         } while (amelioration);
+        planning.calculerValeurTotale();
     }
 
-    public Planification comparerAvecOrdreArrivee(Planification initiale, Map<DemandeAbsence, Equipe> demandesEquipe) {
-        // Recuit simulé ou recherche tabou pour explorer d’autres combinaisons de
-        // demandes accordées.
-        // 2. La recherche tabou (Tabu Search)
-        // La recherche tabou fonctionne différemment.
+    public Planification rechercheTabou(Planification initiale, Map<DemandeAbsence, Equipe> demandesEquipe) {
         // Paramètres de la recherche tabou
         int maxIterations = 100;
         int tailleTabou = 10;
         List<String> listeTabou = new ArrayList<>();
         Planification courante = initiale;
         Planification meilleure = initiale;
-        double meilleurScore = meilleure.getValeurTotale();
+        double meilleurScore = meilleure.calculerValeurTotale();
         // Recherche tabou
         for (int i = 0; i < maxIterations; i++) {
             Planification meilleurVoisin = null;
@@ -188,4 +200,61 @@ public class optimisateurDemandes {
     // 5. Interdire temporairement les mouvements inverses ou répétitifs.
     // 6. Continuer jusqu'à atteindre un nombre maximal d'itérations ou une limite
     // de stagnation.
+
+    // Voisins : retirer une demande accordée, en ajouter une refusée, ou échanger les deux
+    private List<Planification> genererVoisins(Planification courante, Map<DemandeAbsence, Equipe> demandesEquipe) {
+        List<Planification> voisins = new ArrayList<>();
+        List<DemandeAbsence> acceptees = courante.obtenirDemandesAcceptees();
+        List<DemandeAbsence> refusees = courante.obtenirDemandesRefusees();
+        for (DemandeAbsence sortante : acceptees) {
+            ajouterVoisin(voisins, courante, sortante, null, demandesEquipe);
+        }
+        for (DemandeAbsence entrante : refusees) {
+            ajouterVoisin(voisins, courante, null, entrante, demandesEquipe);
+            for (DemandeAbsence sortante : acceptees) {
+                ajouterVoisin(voisins, courante, sortante, entrante, demandesEquipe);
+            }
+        }
+        return voisins;
+    }
+
+    private void ajouterVoisin(List<Planification> voisins, Planification courante, DemandeAbsence sortante,
+                               DemandeAbsence entrante, Map<DemandeAbsence, Equipe> demandesEquipe) {
+        List<DemandeAbsence> acceptees = courante.obtenirDemandesAcceptees();
+        if (sortante != null) {
+            acceptees.remove(sortante);
+        }
+        if (entrante != null) {
+            acceptees.add(entrante);
+            if (!verifierContraintes(acceptees, demandesEquipe)) {
+                return;
+            }
+        }
+        Planification voisin = new Planification(courante.getId(), courante.getDateDebut(),
+                courante.getDateFin(), courante.getDateGeneration());
+        for (DemandeAbsence demande : courante.getDemandes()) {
+            voisin.ajouterDemande(demande);
+        }
+        for (DemandeAbsence demande : acceptees) {
+            voisin.retenirDemande(demande);
+        }
+        voisins.add(voisin);
+    }
+
+    // Un mouvement et son inverse ont le même nom : les id des demandes qui changent de côté
+    private String identifierMouvement(Planification avant, Planification apres) {
+        List<DemandeAbsence> accepteesAvant = avant.obtenirDemandesAcceptees();
+        List<DemandeAbsence> accepteesApres = apres.obtenirDemandesAcceptees();
+        TreeSet<Integer> changements = new TreeSet<>();
+        for (DemandeAbsence demande : avant.getDemandes()) {
+            if (accepteesAvant.contains(demande) != accepteesApres.contains(demande)) {
+                changements.add(demande.getId());
+            }
+        }
+        return changements.toString();
+    }
+
+    private double valeur(DemandeAbsence demande) {
+        return demande.getScorePriorite() * demande.getNombreJours();
+    }
 }

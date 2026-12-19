@@ -1,6 +1,5 @@
 package model;
-import java.time.*;
-import java.time.temporal.ChronoUnit;
+import java.time.LocalDate;
 import java.util.*;
 
 public class Employe extends Utilisateur {
@@ -77,52 +76,41 @@ public class Employe extends Utilisateur {
     }
 
     public void deposerDemande(DemandeAbsence demande, Justificatif justif) {
-        if (demande == null) {
-            throw new IllegalArgumentException("La demande est obligatoire");
+        verifierNouvelleDemande(demande);
+        if (justif != null) {
+            demande.ajouterJustificatif(justif.getId(), justif.getReference());
         }
-        LocalDate debut = demande.getDateDebut();
-        LocalDate fin = demande.getDateFin();
-        if (debut == null || fin == null || fin.isBefore(debut)) {
-            throw new IllegalArgumentException("Dates invalides");
+        if (demande.getType().isDecompteDuSolde() && demande.getNombreJours() == 0) {
+            throw new IllegalArgumentException("La demande ne contient aucun jour ouvré");
         }
-        TypeAbsence type = demande.getType();
-        if (type == null) {
-            throw new IllegalArgumentException("Le type d'absence est obligatoire");
-        }
-        boolean exigeJustificatif = type == TypeAbsence.MALADIE
-                || type == TypeAbsence.NAISSANCE || type == TypeAbsence.DECES;
-        if (exigeJustificatif && (justif == null || justif.getReference() == null
-                || justif.getReference().isBlank())) {
-            throw new IllegalArgumentException("Justificatif manquant");
-        }
-        if (!verifierDelai(demande)) {
-            throw new IllegalArgumentException("Délai de prévenance de 7 jours non respecté");
-        }
-        for (DemandeAbsence d : demandes) {
-            if (d == null || d.getDateDebut() == null || d.getDateFin() == null) {
-                continue;
-            }
-            boolean active = d.getStatut() == StatutDemande.EN_ATTENTE
-                          || d.getStatut() == StatutDemande.APPROUVEE;
-            boolean chevauche = !fin.isBefore(d.getDateDebut()) && !debut.isAfter(d.getDateFin());
-            if (active && chevauche) {
-                throw new IllegalArgumentException("Chevauchement avec une autre demande");
-            }
-        }
-        if (type == TypeAbsence.CONGE_PAYE && !verifierSolde(demande)) {
-            throw new IllegalArgumentException(
-                "Solde insuffisant : " + soldeConge + " disponible(s), " + demande.getNombreJours() + " demandé(s)");
+        List<String> conflits = demande.detecterConflits();
+        if (!conflits.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ; ", conflits));
         }
         demandes.add(demande);
     }
 
-    private boolean verifierDelai(DemandeAbsence demande) {
-        return demande.getType() != TypeAbsence.CONGE_PAYE
-                || ChronoUnit.DAYS.between(LocalDate.now(), demande.getDateDebut()) >= 7;
+    // Saisie d'un congé déjà pris (ex. août 2026), utile pour calculer la rotation :
+    // pas de contrôle de délai et le solde actuel ne change pas
+    public void enregistrerAbsencePassee(DemandeAbsence demande) {
+        verifierNouvelleDemande(demande);
+        if (!demande.getDateFin().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Seule une absence terminée peut être saisie dans l'historique");
+        }
+        demande.setStatut(StatutDemande.APPROUVEE);
+        demandes.add(demande);
     }
 
-    private boolean verifierSolde(DemandeAbsence demande) {
-        return demande.getNombreJours() > 0 && demande.getNombreJours() <= soldeConge;
+    private void verifierNouvelleDemande(DemandeAbsence demande) {
+        if (demande == null) {
+            throw new IllegalArgumentException("La demande est obligatoire");
+        }
+        if (demande.getEmploye() != this) {
+            throw new IllegalArgumentException("Cette demande appartient à un autre employé");
+        }
+        if (demandes.contains(demande)) {
+            throw new IllegalArgumentException("Cette demande est déjà déposée");
+        }
     }
 
     public void annulerDemande(int idDemande){

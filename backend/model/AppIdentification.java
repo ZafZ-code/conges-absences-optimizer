@@ -1,3 +1,4 @@
+package model;
 
 import jakarta.mail.Authenticator;
 import jakarta.mail.PasswordAuthentication;
