@@ -1,3 +1,5 @@
+package model;
+
 import java.util.Date;
 import java.util.Properties;
 import jakarta.mail.Session;
@@ -10,11 +12,11 @@ public class Notification {
     private int id;
 	private String message;
 	private Date dateEnvoi;
-	private NotificationType type;
+	private TypeNotification type;
 	private boolean lu=false;
 	private Utilisateur destinataire;
 	
-	public Notification(int id,String message,Date dateEnvoi,NotificationType type,Utilisateur destinataire) {
+	public Notification(int id,String message,Date dateEnvoi,TypeNotification type,Utilisateur destinataire) {
 		this.id=id;
 		this.message=message;
 		this.dateEnvoi=dateEnvoi;
@@ -74,7 +76,7 @@ public class Notification {
 	public Date getDateEnvoi(){
 		return dateEnvoi;
 	}
-	public NotificationType getType(){
+	public TypeNotification getType(){
 		return type;
 	}
 	public boolean isLu(){
