@@ -1,0 +1,11 @@
+package model;
+
+public enum TypeNotification {
+    NOUVELLE_DEMANDE,
+    DEMANDE_ACCEPTEE,
+    DEMANDE_REFUSEE,
+    DEMANDE_ANNULEE,
+    ALERTE_EFFECTIF,
+    VALIDATION_RH,
+    OPTIMISATION_TERMINEE
+}
