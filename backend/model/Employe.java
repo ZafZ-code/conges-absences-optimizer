@@ -1,5 +1,5 @@
 package model;
-import java.time.*;
+import java.time.LocalDate;
 import java.util.*;
 
 public class Employe extends Utilisateur {
@@ -11,9 +11,9 @@ public class Employe extends Utilisateur {
     public Employe(int id, String nom, String prenom, String email, String motDePasseHash,
          String matricule, int anciennete, int soldeConge ){
         super(id, nom, prenom, email, motDePasseHash);
-        this.matricule = matricule;
-        this.anciennete = anciennete;
-        this.soldeConge = soldeConge;
+        setMatricule(matricule);
+        setAnciennete(anciennete);
+        setSoldeConge(soldeConge);
     }
 
     public Employe(String nom, String prenom, String email, String motDePasseHash,
@@ -37,11 +37,19 @@ public class Employe extends Utilisateur {
     public int getAnciennte(){
         return anciennete;
     }
+    public int getAnciennete(){
+        return anciennete;
+    }
     public int getSoldeConge(){
         return soldeConge;
     }
+    public int consulterSolde(){
+        return soldeConge;
+    }
     public ArrayList<DemandeAbsence> consulterDemandes(){
-        return demandes;
+        // Retourner une copie de la Liste demande pour ne pas faire
+        // des modification sur la liste original
+        return new ArrayList<>(demandes);
     }
 
 
@@ -68,51 +76,57 @@ public class Employe extends Utilisateur {
     }
 
     public void deposerDemande(DemandeAbsence demande, Justificatif justif) {
-        // 1. dates valides
-        if (demande.getDateDebut() == null || demande.getDateFin() == null || demande.getDateFin().isBefore(demande.getDateDebut())) {
-            throw new IllegalArgumentException("Dates invalides");
+        verifierNouvelleDemande(demande);
+        if (justif != null) {
+            demande.ajouterJustificatif(justif.getId(), justif.getReference());
         }
-        // 2. justificatif obligatoire (maladie, naissance, décès)
-        TypeAbsence type = demande.getType();
-        boolean exigeJustificatif = (type == TypeAbsence.MALADIE || type == TypeAbsence.CONGE_PAYE 
-            || type == TypeAbsence.CONGE_SANS_SOLDE || type == TypeAbsence.NAISSANCE || type == TypeAbsence.DECES);
-        if (exigeJustificatif && ( justif.getReference() == null || justif.getReference().isBlank())) {
-            throw new IllegalArgumentException("Justificatif manquant");
+        if (demande.getType().isDecompteDuSolde() && demande.getNombreJours() == 0) {
+            throw new IllegalArgumentException("La demande ne contient aucun jour ouvré");
         }
-        // 3. délai de prévenance de 7 jours (congé payé uniquement)
-        if (! verifierDelai(demande)) {
-            throw new IllegalArgumentException("Délai de prévenance de 7 jours non respecté");
-        }
-        // 4. chevauchement avec une autre demande active de cet employé
-        // Verifier l'algorithme de chevauchement
-        /* 
-        for (DemandeAbsence d : demandes) {
-            boolean active = d.getStatut() == StatutDemande.EN_ATTENTE
-                          || d.getStatut() == StatutDemande.APPROUVEE;
-            boolean chevauche = !(fin.isBefore(d.getDateDebut()) || debut.isAfter(d.getDateFin()));
-            if (active && chevauche) {
-                throw new IllegalArgumentException("Chevauchement avec une autre demande");
-            }
-        }
-            */
-
-
-        // 5. solde suffisant (congé payé uniquement). Le solde n'est PAS déduit ici.
-        // Verifier les attributs dans verifierSolde()
-        if (!verifierSolde()) {
-            throw new IllegalArgumentException(
-                "Solde insuffisant : " + soldeConge + " disponible(s), " + demande.getNombreJours() + " demandé(s)");
+        List<String> conflits = demande.detecterConflits();
+        if (!conflits.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ; ", conflits));
         }
         demandes.add(demande);
     }
 
+    // Saisie d'un congé déjà pris (ex. août 2026), utile pour calculer la rotation :
+    // pas de contrôle de délai et le solde actuel ne change pas
+    public void enregistrerAbsencePassee(DemandeAbsence demande) {
+        verifierNouvelleDemande(demande);
+        if (!demande.getDateFin().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Seule une absence terminée peut être saisie dans l'historique");
+        }
+        demande.setStatut(StatutDemande.APPROUVEE);
+        demandes.add(demande);
+    }
+
+    /** Charge une demande déjà persistée en base sans re-valider les règles de saisie. */
+    public void chargerDemandeExistante(DemandeAbsence demande) {
+        verifierNouvelleDemande(demande);
+        demandes.add(demande);
+    }
+
+    private void verifierNouvelleDemande(DemandeAbsence demande) {
+        if (demande == null) {
+            throw new IllegalArgumentException("La demande est obligatoire");
+        }
+        if (demande.getEmploye() != this) {
+            throw new IllegalArgumentException("Cette demande appartient à un autre employé");
+        }
+        if (demandes.contains(demande)) {
+            throw new IllegalArgumentException("Cette demande est déjà déposée");
+        }
+    }
+
     public void annulerDemande(int idDemande){
-        for(DemandeAbsence d : demandes){
-            if(d.getId()==idDemande){
-                //Fonction annuler dans la classe DemandeAbsence
+        for (DemandeAbsence d : demandes) {
+            if (d != null && d.getId() == idDemande) {
                 d.annuler();
+                return;
             }
         }
+        throw new IllegalArgumentException("Demande introuvable");
     }
 
 }
