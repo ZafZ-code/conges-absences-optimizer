@@ -16,6 +16,7 @@ public class DemandeAbsence {
 
     private static final int BONUS_ROTATION = 5;
     private static final int ANCIENNETE_MAX = 10;
+    private static final int RECHERCHE_ALTERNATIVE_JOURS = 365;
     private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private int id;
@@ -94,6 +95,10 @@ public class DemandeAbsence {
 
     public List<LocalDate> getJoursOuvres() {
         return Collections.unmodifiableList(joursOuvres);
+    }
+
+    public Justificatif getJustificatif() {
+        return justificatif;
     }
 
     public void setId(int id) {
@@ -237,6 +242,30 @@ public class DemandeAbsence {
         return conflits;
     }
 
+    public LocalDate[] proposerDatesAlternatives(Equipe equipe, Collection<LocalDate> feries) {
+        if (equipe == null) {
+            throw new IllegalArgumentException("L'équipe est obligatoire pour proposer des dates alternatives");
+        }
+        if (nombreJours == 0) {
+            return null;
+        }
+        Set<LocalDate> jours = new HashSet<>(feries == null ? joursFeries : feries);
+        LocalDate auPlusTot = type.isDeclarableApresCoup() ? null
+                : dateCreation.plusDays(type.getDelaiPrevenanceJours());
+        for (int ecart = 1; ecart <= RECHERCHE_ALTERNATIVE_JOURS; ecart++) {
+            for (LocalDate debut : List.of(dateDebut.plusDays(ecart), dateDebut.minusDays(ecart))) {
+                if (auPlusTot != null && debut.isBefore(auPlusTot)) {
+                    continue;
+                }
+                List<LocalDate> periode = joursOuvresDepuis(debut, jours);
+                if (periode != null && periodeCouverte(periode, equipe)) {
+                    return new LocalDate[]{periode.get(0), periode.get(periode.size() - 1)};
+                }
+            }
+        }
+        return null;
+    }
+
     public Justificatif ajouterJustificatif(int idJustificatif, String reference) {
         this.justificatif = new Justificatif(idJustificatif, reference);
         return justificatif;
@@ -356,6 +385,43 @@ public class DemandeAbsence {
 
     private boolean chevauche(DemandeAbsence autre) {
         return !dateDebut.isAfter(autre.dateFin) && !dateFin.isBefore(autre.dateDebut);
+    }
+
+    private List<LocalDate> joursOuvresDepuis(LocalDate debut, Set<LocalDate> feries) {
+        if (!estJourOuvre(debut, feries)) {
+            return null;
+        }
+        List<LocalDate> periode = new ArrayList<>();
+        LocalDate jour = debut;
+        while (periode.size() < nombreJours) {
+            if (estJourOuvre(jour, feries)) {
+                periode.add(jour);
+            }
+            jour = jour.plusDays(1);
+        }
+        return periode;
+    }
+
+    private static boolean estJourOuvre(LocalDate jour, Set<LocalDate> feries) {
+        DayOfWeek j = jour.getDayOfWeek();
+        return j != DayOfWeek.SATURDAY && j != DayOfWeek.SUNDAY && !feries.contains(jour);
+    }
+
+    private boolean periodeCouverte(List<LocalDate> periode, Equipe equipe) {
+        LocalDate debut = periode.get(0);
+        LocalDate fin = periode.get(periode.size() - 1);
+        for (DemandeAbsence autre : employe.consulterDemandes()) {
+            if (autre != this && autre.statut.estActive()
+                    && !debut.isAfter(autre.dateFin) && !fin.isBefore(autre.dateDebut)) {
+                return false;
+            }
+        }
+        for (LocalDate jour : periode) {
+            if (!equipe.verifierEffectifMinimal(jour)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String messageSoldeInsuffisant() {
