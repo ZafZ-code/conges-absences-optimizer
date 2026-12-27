@@ -32,7 +32,6 @@ public class DemandeAbsence {
     private Justificatif justificatif;
     private final Set<LocalDate> joursFeries = new HashSet<>();
     private List<LocalDate> joursOuvres = new ArrayList<>();
-    private int joursDecomptes;
 
     public DemandeAbsence(int id, Employe employe, TypeAbsence type,
                           LocalDate dateDebut, LocalDate dateFin) {
@@ -189,9 +188,12 @@ public class DemandeAbsence {
             throw new IllegalStateException(
                     "Une demande " + statut.getLibelle().toLowerCase() + " ne peut pas être annulée");
         }
-        if (joursDecomptes > 0) {
-            employe.setSoldeConge(employe.getSoldeConge() + joursDecomptes);
-            joursDecomptes = 0;
+        if (statut == StatutDemande.APPROUVEE && type.isDecompteDuSolde()) {
+            if (dateDebut.isBefore(LocalDate.now())) {
+                throw new IllegalStateException("Un " + type.getLibelle().toLowerCase()
+                        + " déjà commencé ne peut pas être annulé : ses jours ont déjà été pris");
+            }
+            employe.setSoldeConge(employe.getSoldeConge() + nombreJours);
         }
         statut = StatutDemande.ANNULEE;
     }
@@ -270,7 +272,11 @@ public class DemandeAbsence {
     }
 
     public Justificatif ajouterJustificatif(int idJustificatif, String reference) {
-        this.justificatif = new Justificatif(idJustificatif, reference);
+        return ajouterJustificatif(idJustificatif, reference, LocalDate.now());
+    }
+
+    public Justificatif ajouterJustificatif(int idJustificatif, String reference, LocalDate dateFourniture) {
+        this.justificatif = new Justificatif(idJustificatif, reference, dateFourniture);
         return justificatif;
     }
 
@@ -335,7 +341,6 @@ public class DemandeAbsence {
         }
         if (type.isDecompteDuSolde()) {
             employe.setSoldeConge(employe.getSoldeConge() - nombreJours);
-            joursDecomptes = nombreJours;
         }
         statut = StatutDemande.APPROUVEE;
     }
