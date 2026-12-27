@@ -16,7 +16,7 @@ public class DemandeAbsence {
 
     private static final int BONUS_ROTATION = 5;
     private static final int ANCIENNETE_MAX = 10;
-    private static final int RECHERCHE_ALTERNATIVE_JOURS = 365;
+    private static final int MARGE_RECHERCHE_JOURS = 366;
     private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private int id;
@@ -246,15 +246,18 @@ public class DemandeAbsence {
         if (equipe == null) {
             throw new IllegalArgumentException("L'équipe est obligatoire pour proposer des dates alternatives");
         }
-        if (nombreJours == 0) {
+        if (nombreJours == 0 || type.estDeclaration()
+                || equipe.getListEmp().size() <= equipe.getEffectifMinimal()) {
             return null;
         }
         Set<LocalDate> jours = new HashSet<>(feries == null ? joursFeries : feries);
-        LocalDate auPlusTot = type.isDeclarableApresCoup() ? null
-                : dateCreation.plusDays(type.getDelaiPrevenanceJours());
-        for (int ecart = 1; ecart <= RECHERCHE_ALTERNATIVE_JOURS; ecart++) {
+        LocalDate aujourdhui = LocalDate.now();
+        LocalDate auPlusTot = (dateCreation.isAfter(aujourdhui) ? dateCreation : aujourdhui)
+                .plusDays(type.getDelaiPrevenanceJours());
+        LocalDate limite = finDesAbsencesPrevues(equipe, auPlusTot).plusDays(MARGE_RECHERCHE_JOURS);
+        for (int ecart = 1; !dateDebut.plusDays(ecart).isAfter(limite); ecart++) {
             for (LocalDate debut : List.of(dateDebut.plusDays(ecart), dateDebut.minusDays(ecart))) {
-                if (auPlusTot != null && debut.isBefore(auPlusTot)) {
+                if (debut.isBefore(auPlusTot)) {
                     continue;
                 }
                 List<LocalDate> periode = joursOuvresDepuis(debut, jours);
@@ -385,6 +388,23 @@ public class DemandeAbsence {
 
     private boolean chevauche(DemandeAbsence autre) {
         return !dateDebut.isAfter(autre.dateFin) && !dateFin.isBefore(autre.dateDebut);
+    }
+
+    private LocalDate finDesAbsencesPrevues(Equipe equipe, LocalDate auPlusTot) {
+        LocalDate fin = dateDebut.isAfter(auPlusTot) ? dateDebut : auPlusTot;
+        for (Employe membre : equipe.getListEmp()) {
+            for (DemandeAbsence autre : membre.consulterDemandes()) {
+                if (autre.statut == StatutDemande.APPROUVEE && autre.dateFin.isAfter(fin)) {
+                    fin = autre.dateFin;
+                }
+            }
+        }
+        for (DemandeAbsence autre : employe.consulterDemandes()) {
+            if (autre != this && autre.statut.estActive() && autre.dateFin.isAfter(fin)) {
+                fin = autre.dateFin;
+            }
+        }
+        return fin;
     }
 
     private List<LocalDate> joursOuvresDepuis(LocalDate debut, Set<LocalDate> feries) {
