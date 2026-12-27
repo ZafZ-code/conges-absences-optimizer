@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestion &amp; Optimisation des Absences et Congés</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- ÉCRAN DE CONNEXION -->
+  <div id="login-view" class="login-wrapper">
+    <div class="login-card">
+      <div class="brand-badge">RH &amp; Planification</div>
+      <h1>Gestion des Congés &amp; Absences</h1>
+      <p class="subtitle">Connectez-vous pour accéder à votre espace</p>
+      <form id="login-form">
+        <label>Email
+          <input type="email" id="login-email" required placeholder="exemple@entreprise.tn" />
+        </label>
+        <label>Mot de passe
+          <input type="password" id="login-password" required placeholder="••••••" />
+        </label>
+        <div id="login-error" class="alert alert-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-block">Se connecter</button>
+      </form>
+      <div class="demo-accounts">
+        <p class="demo-title">Comptes de démonstration (mot de passe : <code>123456</code>)</p>
+        <div class="demo-chips">
+          <button type="button" class="chip" data-email="omar.rh@entreprise.tn">Omar (RH)</button>
+          <button type="button" class="chip" data-email="nadia.manager@entreprise.tn">Nadia (Manager)</button>
+          <button type="button" class="chip" data-email="lea@entreprise.tn">Léa (Employée)</button>
+          <button type="button" class="chip" data-email="karim@entreprise.tn">Karim (Employé)</button>
+          <button type="button" class="chip" data-email="sonia@entreprise.tn">Sonia (Employée)</button>
+          <button type="button" class="chip" data-email="paul@entreprise.tn">Paul (Employé)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- APPLICATION PRINCIPALE -->
+  <div id="app-view" class="app-layout hidden">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo">Congés<span>Opt</span></div>
+        <div id="user-role-badge" class="role-pill"></div>
+      </div>
+      <nav id="sidebar-nav" class="nav-links"></nav>
+      <div class="sidebar-footer">
+        <button id="logout-btn" class="btn btn-ghost btn-block">Déconnexion</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h2 id="page-title">Tableau de bord</h2>
+          <span id="user-subtitle" class="muted"></span>
+        </div>
+        <div class="topbar-actions">
+          <div id="solde-badge" class="solde-pill hidden"></div>
+          <div class="notif-wrapper">
+            <button id="notif-btn" class="btn btn-ghost notif-btn" title="Notifications">
+              🔔 <span id="notif-count" class="notif-badge hidden">0</span>
+            </button>
+            <div id="notif-dropdown" class="notif-dropdown hidden">
+              <div class="notif-header">
+                <strong>Notifications</strong>
+                <button id="notif-read-all" class="link-btn">Tout marquer lu</button>
+              </div>
+              <div id="notif-list" class="notif-list"></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- SECTION : MES DEMANDES -->
+      <section id="sec-demandes" class="page-section hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Déposer une demande d'absence</h3>
+            <form id="demande-form" class="form-stack">
+              <label>Type d'absence
+                <select id="dem-type" required>
+                  <option value="CONGE_PAYE">Congé payé (préavis 7j, décompte solde)</option>
+                  <option value="CONGE_SANS_SOLDE">Congé sans solde</option>
+                  <option value="MALADIE">Maladie (justificatif obligatoire)</option>
+                  <option value="NAISSANCE">Congé de naissance (justificatif obligatoire)</option>
+                  <option value="DECES">Congé de décès (justificatif obligatoire)</option>
+                </select>
+              </label>
+              <div class="row-2">
+                <label>Date de début
+                  <input type="date" id="dem-debut" required />
+                </label>
+                <label>Date de fin
+                  <input type="date" id="dem-fin" required />
+                </label>
+              </div>
+              <div id="justif-box" class="justif-box hidden">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="dem-justif-check" />
+                  <span>Justificatif fourni</span>
+                </label>
+                <label>Référence du justificatif
+                  <input type="text" id="dem-justif-ref" placeholder="Ex: Certificat médical n°123" />
+                </label>
+              </div>
+              <div id="dem-preview" class="preview-box hidden"></div>
+              <button type="submit" class="btn btn-primary">Soumettre la demande</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Mes demandes</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Période</th>
+                    <th>Jours</th>
+                    <th>Statut</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="mes-demandes-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION : VALIDATION EQUIPE / RH -->
+      <section id="sec-validation" class="page-section hidden">
+        <div class="card">
+          <h3>Demandes à traiter &amp; suivi</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Employé</th>
+                  <th>Type</th>
+                  <th>Période</th>
+                  <th>Jours</th>
+                  <th>Justificatif</th>
+                  <th>Statut</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="validation-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION : OPTIMISATION -->
+      <section id="sec-optimisation" class="page-section hidden">
+        <div class="card">
+          <h3>Optimisation automatique des demandes concurrentes</h3>
+          <form id="opt-form" class="row-inline">
+            <label>Du <input type="date" id="opt-debut" value="2027-08-16" required /></label>
+            <label>Au <input type="date" id="opt-fin" value="2027-08-20" required /></label>
+            <button type="submit" class="btn btn-primary">Lancer l'optimisation</button>
+            <button type="button" id="opt-valider-btn" class="btn btn-success hidden">Valider la proposition</button>
+          </form>
+          <div id="opt-results" class="grid-2 mt-16 hidden">
+            <div class="subcard">
+              <h4>Planification Optimisée (Priorité + Recherche Locale + Tabou)</h4>
+              <div id="opt-score-badge" class="kpi-inline"></div>
+              <h5>Accordées</h5>
+              <ul id="opt-acc-list" class="clean-list"></ul>
+              <h5>Refusées</h5>
+              <ul id="opt-ref-list" class="clean-list"></ul>
+            </div>
+            <div class="subcard">
+              <h4>Comparaison : Ordre d'arrivée (FIFO)</h4>
+              <div id="fifo-score-badge" class="kpi-inline"></div>
+              <h5>Accordées</h5>
+              <ul id="fifo-acc-list" class="clean-list"></ul>
+              <h5>Refusées</h5>
+              <ul id="fifo-ref-list" class="clean-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION : CALENDRIER INTERACTIF -->
+      <section id="sec-calendrier" class="page-section hidden">
+        <div class="card">
+          <div class="cal-toolbar">
+            <div class="row-inline">
+              <button id="cal-prev" class="btn btn-ghost">◀</button>
+              <h3 id="cal-title">Juillet 2027</h3>
+              <button id="cal-next" class="btn btn-ghost">▶</button>
+            </div>
+            <button id="export-ics-btn" class="btn btn-primary">Exporter (.ics)</button>
+          </div>
+          <div class="cal-legend">
+            <span class="leg"><i class="dot dot-ferie"></i> Jour férié</span>
+            <span class="leg"><i class="dot dot-app"></i> Approuvée</span>
+            <span class="leg"><i class="dot dot-att"></i> En attente</span>
+          </div>
+          <div id="cal-grid" class="cal-grid"></div>
+        </div>
+      </section>
+
+      <!-- SECTION : STATISTIQUES -->
+      <section id="sec-statistiques" class="page-section hidden">
+        <div class="card mb-16">
+          <div class="row-inline">
+            <label>Mois
+              <select id="stat-mois">
+                <option value="1">Janvier</option><option value="2">Février</option>
+                <option value="3">Mars</option><option value="4">Avril</option>
+                <option value="5">Mai</option><option value="6">Juin</option>
+                <option value="7" selected>Juillet</option><option value="8">Août</option>
+                <option value="9">Septembre</option><option value="10">Octobre</option>
+                <option value="11">Novembre</option><option value="12">Décembre</option>
+              </select>
+            </label>
+            <label>Année
+              <input type="number" id="stat-annee" value="2027" min="2020" max="2035" />
+            </label>
+            <button id="stat-refresh" class="btn btn-primary">Actualiser</button>
+          </div>
+        </div>
+        <div id="stat-kpis" class="kpi-grid"></div>
+        <div class="grid-2 mt-16">
+          <div class="card">
+            <h3>Jours d'absence par type</h3>
+            <div id="stat-par-type" class="bar-chart"></div>
+          </div>
+          <div class="card">
+            <h3>Absentéisme par équipe</h3>
+            <div id="stat-par-equipe" class="bar-chart"></div>
+          </div>
+        </div>
+        <div class="card mt-16">
+          <h3>Soldes de congés payés restants</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Employé</th><th>Équipe</th><th>Solde restant (jours)</th></tr></thead>
+              <tbody id="stat-soldes-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION : GESTION RH -->
+      <section id="sec-rh" class="page-section hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Équipes</h3>
+            <form id="equipe-form" class="row-inline mb-16">
+              <input type="text" id="eq-nom" placeholder="Nom de l'équipe" required />
+              <input type="number" id="eq-eff" placeholder="Eff. min" min="0" required />
+              <button type="submit" class="btn btn-primary">Ajouter</button>
+            </form>
+            <table>
+              <thead><tr><th>Nom</th><th>Eff. min</th><th>Membres</th><th>Actions</th></tr></thead>
+              <tbody id="equipes-body"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <h3>Jours fériés tunisiens</h3>
+            <form id="ferie-form" class="row-inline mb-16">
+              <input type="date" id="jf-date" required />
+              <input type="text" id="jf-libelle" placeholder="Libellé (ex: Fête de la Femme)" required />
+              <button type="submit" class="btn btn-primary">Ajouter</button>
+            </form>
+            <table>
+              <thead><tr><th>Date</th><th>Libellé</th><th>Actions</th></tr></thead>
+              <tbody id="feries-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <h3>Employés &amp; Comptes</h3>
+          <form id="employe-form" class="grid-form mb-16">
+            <input type="text" id="emp-nom" placeholder="Nom" required />
+            <input type="text" id="emp-prenom" placeholder="Prénom" required />
+            <input type="email" id="emp-email" placeholder="Email" required />
+            <input type="password" id="emp-pass" placeholder="Mot de passe" value="123456" />
+            <input type="text" id="emp-mat" placeholder="Matricule" />
+            <input type="number" id="emp-anc" placeholder="Ancienneté (ans)" min="0" value="1" />
+            <input type="number" id="emp-solde" placeholder="Solde CP" min="0" value="15" />
+            <select id="emp-role">
+              <option value="EMPLOYE">Employé</option>
+              <option value="MANAGER">Manager</option>
+              <option value="RESSOURCE_HUMAINE">RH</option>
+            </select>
+            <select id="emp-equipe"></select>
+            <button type="submit" class="btn btn-primary">Créer compte</button>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Équipe</th><th>Anc.</th><th>Solde</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="employes-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION : JOURNAL DES ACTIONS -->
+      <section id="sec-historique" class="page-section hidden">
+        <div class="card">
+          <div class="row-inline mb-16">
+            <h3>Journal des actions (RH)</h3>
+            <select id="hist-filter-emp">
+              <option value="">Tous les utilisateurs</option>
+            </select>
+            <button id="hist-refresh" class="btn btn-primary">Filtrer</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Description</th></tr></thead>
+              <tbody id="historique-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL CONFIRMATION EFFECTIF MINIMAL -->
+  <div id="confirm-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Alerte effectif minimal</h3>
+      <p id="confirm-modal-msg"></p>
+      <div id="confirm-modal-alt" class="preview-box hidden"></div>
+      <div class="modal-actions">
+        <button id="confirm-modal-cancel" class="btn btn-ghost">Annuler</button>
+        <button id="confirm-modal-ok" class="btn btn-danger">Confirmer malgré le sous-effectif</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
