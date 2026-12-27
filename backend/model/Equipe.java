@@ -27,7 +27,9 @@ public class Equipe {
 	public ArrayList<Employe> getListEmp() { return listEmp; }
 
 	public void ajouterEmploye(Employe e) {
-		listEmp.add(e);
+		if (e != null && !listEmp.contains(e)) {
+			listEmp.add(e);
+		}
 	}
 
 	public void supprimerEmploye(Employe e) {
@@ -55,5 +57,18 @@ public class Equipe {
 
 	public boolean verifierEffectifMinimal(LocalDate date) {
 		return calculerEffectifPresent(date) > effectifMinimal;
+	}
+
+	@Override
+	public boolean equals(Object obj) {
+		if (this == obj) return true;
+		if (!(obj instanceof Equipe)) return false;
+		Equipe other = (Equipe) obj;
+		return id > 0 && id == other.id;
+	}
+
+	@Override
+	public int hashCode() {
+		return id > 0 ? Integer.hashCode(id) : super.hashCode();
 	}
 }
