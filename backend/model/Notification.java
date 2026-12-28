@@ -73,6 +73,14 @@ public class Notification {
 	public String getMessage(){
 		return message;
 	}
+	public void setId(int id) {
+		this.id = id;
+	}
+
+	public void setLu(boolean lu) {
+		this.lu = lu;
+	}
+
 	public Date getDateEnvoi(){
 		return dateEnvoi;
 	}
