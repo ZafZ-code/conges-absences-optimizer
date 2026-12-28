@@ -1,0 +1,9 @@
+package model;
+
+public enum TypeAction {
+    CONNEXION,
+    DECONNEXION,
+    MODIFICATION_MOT_DE_PASSE,
+    MODIFICATION_PROFIL,
+    LECTURE_NOTIFICATION
+}
