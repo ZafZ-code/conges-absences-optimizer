@@ -101,6 +101,12 @@ public class Employe extends Utilisateur {
         demandes.add(demande);
     }
 
+    /** Charge une demande déjà persistée en base sans re-valider les règles de saisie. */
+    public void chargerDemandeExistante(DemandeAbsence demande) {
+        verifierNouvelleDemande(demande);
+        demandes.add(demande);
+    }
+
     private void verifierNouvelleDemande(DemandeAbsence demande) {
         if (demande == null) {
             throw new IllegalArgumentException("La demande est obligatoire");

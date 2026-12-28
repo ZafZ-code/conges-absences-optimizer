@@ -207,4 +207,16 @@ public abstract class Utilisateur {
         }
     }
 
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (!(obj instanceof Utilisateur)) return false;
+        Utilisateur other = (Utilisateur) obj;
+        return id > 0 && id == other.id;
+    }
+
+    @Override
+    public int hashCode() {
+        return id > 0 ? Integer.hashCode(id) : super.hashCode();
+    }
 }
