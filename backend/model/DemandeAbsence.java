@@ -16,7 +16,6 @@ public class DemandeAbsence {
 
     private static final int BONUS_ROTATION = 5;
     private static final int ANCIENNETE_MAX = 10;
-    private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private int id;
     private LocalDate dateDebut;
@@ -29,8 +28,6 @@ public class DemandeAbsence {
 
     private final Employe employe;
     private Justificatif justificatif;
-    private final Set<LocalDate> joursFeries = new HashSet<>();
-    private List<LocalDate> joursOuvres = new ArrayList<>();
     private int joursDecomptes;
 
     public DemandeAbsence(int id, Employe employe, TypeAbsence type,
@@ -90,6 +87,10 @@ public class DemandeAbsence {
 
     public Employe getEmploye() {
         return employe;
+    }
+
+    public List<LocalDate> getJoursOuvres() {
+        return Collections.unmodifiableList(joursOuvres);
     }
 
     public List<LocalDate> getJoursOuvres() {
@@ -184,9 +185,12 @@ public class DemandeAbsence {
             throw new IllegalStateException(
                     "Une demande " + statut.getLibelle().toLowerCase() + " ne peut pas être annulée");
         }
-        if (joursDecomptes > 0) {
-            employe.setSoldeConge(employe.getSoldeConge() + joursDecomptes);
-            joursDecomptes = 0;
+        if (statut == StatutDemande.APPROUVEE && type.isDecompteDuSolde()) {
+            if (dateDebut.isBefore(LocalDate.now())) {
+                throw new IllegalStateException("Un " + type.getLibelle().toLowerCase()
+                        + " déjà commencé ne peut pas être annulé : ses jours ont déjà été pris");
+            }
+            employe.setSoldeConge(employe.getSoldeConge() + nombreJours);
         }
         statut = StatutDemande.ANNULEE;
     }
@@ -213,32 +217,12 @@ public class DemandeAbsence {
         return !type.isJustificatifObligatoire() || justificatif != null;
     }
 
-    public List<String> detecterConflits() {
-        List<String> conflits = new ArrayList<>();
-        if (!verifierSolde()) {
-            conflits.add(messageSoldeInsuffisant());
-        }
-        DemandeAbsence autre = trouverChevauchement();
-        if (autre != null) {
-            conflits.add("Chevauchement avec une autre absence : demande du "
-                    + autre.dateDebut.format(FORMAT_DATE) + " au " + autre.dateFin.format(FORMAT_DATE));
-        }
-        if (!verifierDelai()) {
-            if (type.getDelaiPrevenanceJours() > 0) {
-                conflits.add("Délai de prévenance de " + type.getDelaiPrevenanceJours() + " jours non respecté");
-            } else {
-                conflits.add("Délai non respecté : un " + type.getLibelle().toLowerCase()
-                        + " ne peut pas être demandé après coup");
-            }
-        }
-        if (!verifierJustificatif()) {
-            conflits.add("Justificatif manquant : obligatoire pour une absence de type " + type.getLibelle());
-        }
-        return conflits;
+    public Justificatif ajouterJustificatif(int idJustificatif, String reference) {
+        return ajouterJustificatif(idJustificatif, reference, LocalDate.now());
     }
 
-    public Justificatif ajouterJustificatif(int idJustificatif, String reference) {
-        this.justificatif = new Justificatif(idJustificatif, reference);
+    public Justificatif ajouterJustificatif(int idJustificatif, String reference, LocalDate dateFourniture) {
+        this.justificatif = new Justificatif(idJustificatif, reference, dateFourniture);
         return justificatif;
     }
 
@@ -292,75 +276,11 @@ public class DemandeAbsence {
             }
             jour = jour.plusDays(1);
         }
-        this.joursOuvres = jours;
-        this.nombreJours = jours.size();
-    }
-
-    private void enregistrerApprobation() {
-        exigerEnAttente("être approuvée");
-        if (!verifierSolde()) {
-            throw new IllegalStateException(messageSoldeInsuffisant());
-        }
-        if (type.isDecompteDuSolde()) {
-            employe.setSoldeConge(employe.getSoldeConge() - nombreJours);
-            joursDecomptes = nombreJours;
-        }
-        statut = StatutDemande.APPROUVEE;
-    }
-
-    private void enregistrerRefus() {
-        exigerEnAttente("être refusée");
-        statut = StatutDemande.REFUSEE;
-    }
-
-    private void exigerManagerAutorise(Manager manager) {
-        if (manager == null) {
-            throw new IllegalArgumentException("Le manager est obligatoire");
-        }
-        if (employe.getRole() == Role.MANAGER) {
-            throw new IllegalStateException(
-                    "Un manager ne valide pas sa propre demande : elle doit être validée par les RH");
-        }
-        if (!estManagerDeLEquipe(manager)) {
-            throw new IllegalStateException("Seul le manager de l'équipe de l'employé peut traiter cette demande");
-        }
-    }
-
-    private boolean estManagerDeLEquipe(Manager manager) {
-        return manager != null
-                && manager.getEquipe() != null
-                && manager.getEquipe().getListEmp().contains(employe);
-    }
-
-    private void exigerRh(RessourceHumaine rh) {
-        if (rh == null) {
-            throw new IllegalArgumentException("Le membre des RH est obligatoire");
-        }
-    }
-
-    private String lireJustificatif() {
-        if (justificatif == null) {
-            throw new IllegalStateException("Aucun justificatif n'a été fourni pour cette demande");
-        }
-        return justificatif.consulter();
-    }
-
-    private DemandeAbsence trouverChevauchement() {
-        for (DemandeAbsence autre : employe.consulterDemandes()) {
-            if (autre != this && autre.statut.estActive() && chevauche(autre)) {
-                return autre;
-            }
-        }
-        return null;
+        return compteur;
     }
 
     private boolean chevauche(DemandeAbsence autre) {
         return !dateDebut.isAfter(autre.dateFin) && !dateFin.isBefore(autre.dateDebut);
-    }
-
-    private String messageSoldeInsuffisant() {
-        return "Solde insuffisant : " + employe.getSoldeConge() + " jour(s) disponible(s), "
-                + nombreJours + " demandé(s)";
     }
 
     private void exigerEnAttente(String action) {
