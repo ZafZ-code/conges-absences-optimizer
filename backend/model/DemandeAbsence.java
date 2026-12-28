@@ -16,6 +16,8 @@ public class DemandeAbsence {
 
     private static final int BONUS_ROTATION = 5;
     private static final int ANCIENNETE_MAX = 10;
+    private static final int MARGE_RECHERCHE_JOURS = 366;
+    private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private int id;
     private LocalDate dateDebut;
@@ -28,7 +30,8 @@ public class DemandeAbsence {
 
     private final Employe employe;
     private Justificatif justificatif;
-    private int joursDecomptes;
+    private final Set<LocalDate> joursFeries = new HashSet<>();
+    private List<LocalDate> joursOuvres = new ArrayList<>();
 
     public DemandeAbsence(int id, Employe employe, TypeAbsence type,
                           LocalDate dateDebut, LocalDate dateFin) {
@@ -93,8 +96,8 @@ public class DemandeAbsence {
         return Collections.unmodifiableList(joursOuvres);
     }
 
-    public List<LocalDate> getJoursOuvres() {
-        return Collections.unmodifiableList(joursOuvres);
+    public Justificatif getJustificatif() {
+        return justificatif;
     }
 
     public void setId(int id) {
@@ -217,6 +220,57 @@ public class DemandeAbsence {
         return !type.isJustificatifObligatoire() || justificatif != null;
     }
 
+    public List<String> detecterConflits() {
+        List<String> conflits = new ArrayList<>();
+        if (!verifierSolde()) {
+            conflits.add(messageSoldeInsuffisant());
+        }
+        DemandeAbsence autre = trouverChevauchement();
+        if (autre != null) {
+            conflits.add("Chevauchement avec une autre absence : demande du "
+                    + autre.dateDebut.format(FORMAT_DATE) + " au " + autre.dateFin.format(FORMAT_DATE));
+        }
+        if (!verifierDelai()) {
+            if (type.getDelaiPrevenanceJours() > 0) {
+                conflits.add("Délai de prévenance de " + type.getDelaiPrevenanceJours() + " jours non respecté");
+            } else {
+                conflits.add("Délai non respecté : un " + type.getLibelle().toLowerCase()
+                        + " ne peut pas être demandé après coup");
+            }
+        }
+        if (!verifierJustificatif()) {
+            conflits.add("Justificatif manquant : obligatoire pour une absence de type " + type.getLibelle());
+        }
+        return conflits;
+    }
+
+    public LocalDate[] proposerDatesAlternatives(Equipe equipe, Collection<LocalDate> feries) {
+        if (equipe == null) {
+            throw new IllegalArgumentException("L'équipe est obligatoire pour proposer des dates alternatives");
+        }
+        if (nombreJours == 0 || type.estDeclaration()
+                || equipe.getListEmp().size() <= equipe.getEffectifMinimal()) {
+            return null;
+        }
+        Set<LocalDate> jours = new HashSet<>(feries == null ? joursFeries : feries);
+        LocalDate aujourdhui = LocalDate.now();
+        LocalDate auPlusTot = (dateCreation.isAfter(aujourdhui) ? dateCreation : aujourdhui)
+                .plusDays(type.getDelaiPrevenanceJours());
+        LocalDate limite = finDesAbsencesPrevues(equipe, auPlusTot).plusDays(MARGE_RECHERCHE_JOURS);
+        for (int ecart = 1; !dateDebut.plusDays(ecart).isAfter(limite); ecart++) {
+            for (LocalDate debut : List.of(dateDebut.plusDays(ecart), dateDebut.minusDays(ecart))) {
+                if (debut.isBefore(auPlusTot)) {
+                    continue;
+                }
+                List<LocalDate> periode = joursOuvresDepuis(debut, jours);
+                if (periode != null && periodeCouverte(periode, equipe)) {
+                    return new LocalDate[]{periode.get(0), periode.get(periode.size() - 1)};
+                }
+            }
+        }
+        return null;
+    }
+
     public Justificatif ajouterJustificatif(int idJustificatif, String reference) {
         return ajouterJustificatif(idJustificatif, reference, LocalDate.now());
     }
@@ -276,11 +330,128 @@ public class DemandeAbsence {
             }
             jour = jour.plusDays(1);
         }
-        return compteur;
+        this.joursOuvres = jours;
+        this.nombreJours = jours.size();
+    }
+
+    private void enregistrerApprobation() {
+        exigerEnAttente("être approuvée");
+        if (!verifierSolde()) {
+            throw new IllegalStateException(messageSoldeInsuffisant());
+        }
+        if (type.isDecompteDuSolde()) {
+            employe.setSoldeConge(employe.getSoldeConge() - nombreJours);
+        }
+        statut = StatutDemande.APPROUVEE;
+    }
+
+    private void enregistrerRefus() {
+        exigerEnAttente("être refusée");
+        statut = StatutDemande.REFUSEE;
+    }
+
+    private void exigerManagerAutorise(Manager manager) {
+        if (manager == null) {
+            throw new IllegalArgumentException("Le manager est obligatoire");
+        }
+        if (employe.getRole() == Role.MANAGER) {
+            throw new IllegalStateException(
+                    "Un manager ne valide pas sa propre demande : elle doit être validée par les RH");
+        }
+        if (!estManagerDeLEquipe(manager)) {
+            throw new IllegalStateException("Seul le manager de l'équipe de l'employé peut traiter cette demande");
+        }
+    }
+
+    private boolean estManagerDeLEquipe(Manager manager) {
+        return manager != null
+                && manager.getEquipe() != null
+                && manager.getEquipe().getListEmp().contains(employe);
+    }
+
+    private void exigerRh(RessourceHumaine rh) {
+        if (rh == null) {
+            throw new IllegalArgumentException("Le membre des RH est obligatoire");
+        }
+    }
+
+    private String lireJustificatif() {
+        if (justificatif == null) {
+            throw new IllegalStateException("Aucun justificatif n'a été fourni pour cette demande");
+        }
+        return justificatif.consulter();
+    }
+
+    private DemandeAbsence trouverChevauchement() {
+        for (DemandeAbsence autre : employe.consulterDemandes()) {
+            if (autre != this && autre.statut.estActive() && chevauche(autre)) {
+                return autre;
+            }
+        }
+        return null;
     }
 
     private boolean chevauche(DemandeAbsence autre) {
         return !dateDebut.isAfter(autre.dateFin) && !dateFin.isBefore(autre.dateDebut);
+    }
+
+    private LocalDate finDesAbsencesPrevues(Equipe equipe, LocalDate auPlusTot) {
+        LocalDate fin = dateDebut.isAfter(auPlusTot) ? dateDebut : auPlusTot;
+        for (Employe membre : equipe.getListEmp()) {
+            for (DemandeAbsence autre : membre.consulterDemandes()) {
+                if (autre.statut == StatutDemande.APPROUVEE && autre.dateFin.isAfter(fin)) {
+                    fin = autre.dateFin;
+                }
+            }
+        }
+        for (DemandeAbsence autre : employe.consulterDemandes()) {
+            if (autre != this && autre.statut.estActive() && autre.dateFin.isAfter(fin)) {
+                fin = autre.dateFin;
+            }
+        }
+        return fin;
+    }
+
+    private List<LocalDate> joursOuvresDepuis(LocalDate debut, Set<LocalDate> feries) {
+        if (!estJourOuvre(debut, feries)) {
+            return null;
+        }
+        List<LocalDate> periode = new ArrayList<>();
+        LocalDate jour = debut;
+        while (periode.size() < nombreJours) {
+            if (estJourOuvre(jour, feries)) {
+                periode.add(jour);
+            }
+            jour = jour.plusDays(1);
+        }
+        return periode;
+    }
+
+    private static boolean estJourOuvre(LocalDate jour, Set<LocalDate> feries) {
+        DayOfWeek j = jour.getDayOfWeek();
+        return j != DayOfWeek.SATURDAY && j != DayOfWeek.SUNDAY && !feries.contains(jour);
+    }
+
+    private boolean periodeCouverte(List<LocalDate> periode, Equipe equipe) {
+        LocalDate debut = periode.get(0);
+        LocalDate fin = periode.get(periode.size() - 1);
+        for (DemandeAbsence autre : employe.consulterDemandes()) {
+            if (autre != this && autre.statut.estActive()
+                    && !debut.isAfter(autre.dateFin) && !fin.isBefore(autre.dateDebut)) {
+                return false;
+            }
+        }
+        for (LocalDate jour : periode) {
+            if (!equipe.verifierEffectifMinimal(jour)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private String messageSoldeInsuffisant() {
+        return "Solde insuffisant : " + employe.getSoldeConge() + " jour(s) disponible(s), "
+                + nombreJours + " demandé(s)";
     }
 
     private void exigerEnAttente(String action) {
