@@ -16,6 +16,7 @@ public class DemandeAbsence {
 
     private static final int BONUS_ROTATION = 5;
     private static final int ANCIENNETE_MAX = 10;
+    public static final int DUREE_MAX_CONGE_PAYE = 15;
     private static final int MARGE_RECHERCHE_JOURS = 366;
     private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -32,6 +33,7 @@ public class DemandeAbsence {
     private Justificatif justificatif;
     private final Set<LocalDate> joursFeries = new HashSet<>();
     private List<LocalDate> joursOuvres = new ArrayList<>();
+    private int joursDecomptes;
 
     public DemandeAbsence(int id, Employe employe, TypeAbsence type,
                           LocalDate dateDebut, LocalDate dateFin) {
@@ -100,6 +102,10 @@ public class DemandeAbsence {
         return justificatif;
     }
 
+    public int getJoursDecomptes() {
+        return joursDecomptes;
+    }
+
     public void setId(int id) {
         this.id = id;
     }
@@ -121,6 +127,18 @@ public class DemandeAbsence {
             throw new IllegalArgumentException("La date de création est obligatoire");
         }
         this.dateCreation = dateCreation;
+    }
+
+    public void setJoursDecomptes(int joursDecomptes) {
+        this.joursDecomptes = joursDecomptes;
+    }
+
+    public void setScorePriorite(double scorePriorite) {
+        this.scorePriorite = scorePriorite;
+    }
+
+    public void setJustificatif(Justificatif justificatif) {
+        this.justificatif = justificatif;
     }
 
     public void modifierDates(LocalDate dateDebut, LocalDate dateFin) {
@@ -193,7 +211,8 @@ public class DemandeAbsence {
                 throw new IllegalStateException("Un " + type.getLibelle().toLowerCase()
                         + " déjà commencé ne peut pas être annulé : ses jours ont déjà été pris");
             }
-            employe.setSoldeConge(employe.getSoldeConge() + nombreJours);
+            employe.setSoldeConge(employe.getSoldeConge() + joursDecomptes);
+            joursDecomptes = 0;
         }
         statut = StatutDemande.ANNULEE;
     }
@@ -241,6 +260,10 @@ public class DemandeAbsence {
         if (!verifierJustificatif()) {
             conflits.add("Justificatif manquant : obligatoire pour une absence de type " + type.getLibelle());
         }
+        if (type == TypeAbsence.CONGE_PAYE && nombreJours > DUREE_MAX_CONGE_PAYE) {
+            conflits.add("Durée maximale dépassée : un congé payé ne peut pas dépasser "
+                    + DUREE_MAX_CONGE_PAYE + " jours ouvrés consécutifs (" + nombreJours + " demandés)");
+        }
         return conflits;
     }
 
@@ -272,11 +295,7 @@ public class DemandeAbsence {
     }
 
     public Justificatif ajouterJustificatif(int idJustificatif, String reference) {
-        return ajouterJustificatif(idJustificatif, reference, LocalDate.now());
-    }
-
-    public Justificatif ajouterJustificatif(int idJustificatif, String reference, LocalDate dateFourniture) {
-        this.justificatif = new Justificatif(idJustificatif, reference, dateFourniture);
+        this.justificatif = new Justificatif(idJustificatif, reference);
         return justificatif;
     }
 
@@ -312,6 +331,19 @@ public class DemandeAbsence {
                 + "}";
     }
 
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (!(obj instanceof DemandeAbsence)) return false;
+        DemandeAbsence other = (DemandeAbsence) obj;
+        return id > 0 && id == other.id;
+    }
+
+    @Override
+    public int hashCode() {
+        return id > 0 ? Integer.hashCode(id) : super.hashCode();
+    }
+
     private void enregistrerJoursFeries(Collection<LocalDate> jours) {
         joursFeries.clear();
         if (jours != null) {
@@ -341,6 +373,7 @@ public class DemandeAbsence {
         }
         if (type.isDecompteDuSolde()) {
             employe.setSoldeConge(employe.getSoldeConge() - nombreJours);
+            joursDecomptes = nombreJours;
         }
         statut = StatutDemande.APPROUVEE;
     }
